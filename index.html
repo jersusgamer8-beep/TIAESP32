@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HMI - Sistema de Control de Temperatura ESP32</title>
+  <style>
+    :root {
+      --bg-dark: #0b0e14;
+      --metal-dark: #151922;
+      --metal-card: linear-gradient(145deg, #1e2430, #141820);
+      --metal-border: #333c4d;
+      --silver-light: #e2e8f0;
+      --silver-muted: #94a3b8;
+      --accent-blue: #0ea5e9;
+      --accent-blue-glow: rgba(14, 165, 233, 0.35);
+      --status-on: #10b981;
+      --status-on-glow: rgba(16, 185, 129, 0.4);
+      --status-off: #475569;
+      --status-error: #ef4444;
+      --status-warn: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      background-image: radial-gradient(circle at top right, #172033 0%, #0b0e14 60%);
+      color: var(--silver-light);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    /* ENCABEZADO INDUSTRIAL */
+    header {
+      background: var(--metal-card);
+      border: 1px solid var(--metal-border);
+      border-top: 3px solid var(--accent-blue);
+      border-radius: 10px;
+      padding: 18px 24px;
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+
+    header h1 {
+      font-size: 1.35rem;
+      letter-spacing: 1px;
+      font-weight: 700;
+      background: linear-gradient(to right, #ffffff, #94a3b8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.85rem;
+    }
+
+    .connection-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--metal-border);
+      font-weight: 600;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--status-error);
+      box-shadow: 0 0 8px var(--status-error);
+      transition: all 0.3s ease;
+    }
+
+    .dot.online {
+      background-color: var(--status-on);
+      box-shadow: 0 0 10px var(--status-on);
+    }
+
+    /* GRID DE TEMPERATURAS */
+    .grid-temps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--metal-card);
+      border: 1px solid var(--metal-border);
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+    }
+
+    .card-title {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--silver-muted);
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .temp-value {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 2px 10px rgba(14, 165, 233, 0.25);
+    }
+
+    .temp-unit {
+      font-size: 1.3rem;
+      color: var(--accent-blue);
+      margin-left: 4px;
+    }
+
+    .temp-avg-card {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 20px rgba(14, 165, 233, 0.12);
+    }
+
+    .sensor-status {
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: var(--status-on);
+    }
+
+    .sensor-status.error {
+      color: var(--status-error);
+      font-weight: 600;
+    }
+
+    /* PANEL DE MODOS Y LUZ PILOTO */
+    .grid-control {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+
+    .mode-selector {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 15px 0;
+    }
+
+    .btn {
+      padding: 12px 16px;
+      border: 1px solid var(--metal-border);
+      border-radius: 6px;
+      background: linear-gradient(180deg, #283040, #1b212c);
+      color: var(--silver-light);
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 12px var(--accent-blue-glow);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-mode.active {
+      background: linear-gradient(180deg, #0284c7, #0369a1);
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 15px var(--accent-blue-glow);
+    }
+
+    /* LUZ PILOTO INDUSTRIAL */
+    .pilot-box {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #10141c;
+      border: 1px solid #262e3d;
+      padding: 14px;
+      border-radius: 8px;
+      margin-top: 15px;
+    }
+
+    .pilot-lamp {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #475569, #1e293b);
+      border: 3px solid #64748b;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.6);
+      transition: all 0.3s ease;
+      flex-shrink: 0;
+    }
+
+    .pilot-lamp.active {
+      background: radial-gradient(circle at 30% 30%, #6ee7b7, #10b981);
+      border-color: #a7f3d0;
+      box-shadow: 0 0 20px var(--status-on-glow), inset 0 0 8px #ffffff;
+    }
+
+    /* TARJETAS DE RELÉS */
+    .relay-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+
+    .relay-badge {
+      padding: 5px 12px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: #1e293b;
+      color: var(--silver-muted);
+      border: 1px solid #334155;
+    }
+
+    .relay-badge.on {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--status-on);
+      border-color: var(--status-on);
+    }
+
+    .relay-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 15px;
+    }
+
+    .btn-on:hover:not(:disabled) {
+      border-color: var(--status-on);
+      box-shadow: 0 0 12px var(--status-on-glow);
+    }
+
+    .btn-off:hover:not(:disabled) {
+      border-color: var(--status-error);
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+    }
+
+    .info-text {
+      font-size: 0.82rem;
+      color: var(--silver-muted);
+      line-height: 1.4;
+    }
+
+    footer {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--silver-muted);
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>SISTEMA DE CONTROL Y MONITOREO DE TEMPERATURA ESP32</h1>
+    <div class="status-bar">
+      <div class="connection-badge">
+        <span class="dot" id="espDot"></span>
+        <span id="espStatusText">ESP32 DESCONECTADO</span>
+      </div>
+      <div id="lastUpdate" style="color: var(--silver-muted);">Última act: --:--:--</div>
+    </div>
+  </header>
+
+  <!-- TARJETAS DE TEMPERATURA -->
+  <section class="grid-temps">
+    <div class="card">
+      <div class="card-title">
+        <span>Sensor Temperatura 1</span>
+        <span>GPIO 4</span>
+      </div>
+      <div class="temp-value"><span id="temp1">--.-</span><span class="temp-unit">°C</span></div>
+      <div class="sensor-status" id="statusS1">Esperando datos...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Sensor Temperatura 2</span>
+        <span>GPIO 5</span>
+      </div>
+      <div class="temp-value"><span id="temp2">--.-</span><span class="temp-unit">°C</span></div>
+      <div class="sensor-status" id="statusS2">Esperando datos...</div>
+    </div>
+
+    <div class="card temp-avg-card">
+      <div class="card-title">
+        <span>Promedio Térmico</span>
+        <span>PROCESO</span>
+      </div>
+      <div class="temp-value"><span id="tempAvg">--.-</span><span class="temp-unit">°C</span></div>
+      <div class="sensor-status" id="statusAvg">Histéresis: ON ≥ 30°C | OFF ≤ 20°C</div>
+    </div>
+  </section>
+
+  <!-- PANEL DE CONTROL -->
+  <section class="grid-control">
+    <!-- MODO DE OPERACIÓN Y LUZ PILOTO -->
+    <div class="card">
+      <div class="card-title">
+        <span>Selector de Modo de Operación</span>
+        <span id="currentModeBadge" style="color: var(--accent-blue); font-weight: bold;">MODO: --</span>
+      </div>
+      <p class="info-text">Seleccione cómo operará el Relé 1. El Relé 2 mantiene control manual independiente en ambos modos.</p>
+      
+      <div class="mode-selector">
+        <button class="btn btn-mode" id="btnAuto" onclick="cambiarModo('AUTO')">Modo Automático</button>
+        <button class="btn btn-mode" id="btnManual" onclick="cambiarModo('MANUAL')">Modo Manual</button>
+      </div>
+
+      <div class="pilot-box">
+        <div class="pilot-lamp" id="pilotLamp"></div>
+        <div>
+          <div style="font-size: 0.78rem; color: var(--silver-muted); text-transform: uppercase;">Luz Piloto Control Automático</div>
+          <div style="font-size: 1.05rem; font-weight: 700;" id="pilotText">SISTEMA INACTIVO</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RELÉ 1 -->
+    <div class="card">
+      <div class="relay-header">
+        <span class="card-title" style="margin:0;">Relé 1 (Principal / Térmico)</span>
+        <span class="relay-badge" id="badgeRele1">APAGADO</span>
+      </div>
+      <p class="info-text" id="descRele1">Controlado automáticamente por temperatura promedio (≥ 30°C Activa / ≤ 20°C Desactiva).</p>
+      
+      <div class="relay-controls">
+        <button class="btn btn-on" id="btnRele1On" onclick="controlarRele(1, true)" disabled>Encender Relé 1</button>
+        <button class="btn btn-off" id="btnRele1Off" onclick="controlarRele(1, false)" disabled>Apagar Relé 1</button>
+      </div>
+    </div>
+
+    <!-- RELÉ 2 -->
+    <div class="card">
+      <div class="relay-header">
+        <span class="card-title" style="margin:0;">Relé 2 (Auxiliar Independiente)</span>
+        <span class="relay-badge" id="badgeRele2">APAGADO</span>
+      </div>
+      <p class="info-text">Control manual directo independiente de la temperatura y del modo de operación.</p>
+      
+      <div class="relay-controls">
+        <button class="btn btn-on" id="btnRele2On" onclick="controlarRele(2, true)">Encender Relé 2</button>
+        <button class="btn btn-off" id="btnRele2Off" onclick="controlarRele(2, false)">Apagar Relé 2</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Interfaz HMI Industrial • Sincronización en Tiempo Real vía Firebase Realtime Database
+  </footer>
+</div>
+
+<!-- SDK DE FIREBASE (VERSIÓN COMPATIBLE ESTABLE) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<script>
+  // =========================================================================
+  // CONFIGURACIÓN DE FIREBASE (REEMPLAZAR CON TUS CREDENCIALES WEB)
+  // =========================================================================
+  const firebaseConfig = {
+    apiKey: "AIzaSyCdN-v0p4AkmxgbP68tmlhRyvls0Uf90Ww",
+    authDomain: "tiaesp32.firebaseapp.com",
+    databaseURL: "https://tiaesp32-default-rtdb.firebaseio.com",
+    projectId: "tiaesp32",
+    storageBucket: "tiaesp32.firebasestorage.app",
+    messagingSenderId: "128086243732",
+    appId: "1:128086243732:web:2cae769a06f56576953781"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+  const rootRef = db.ref("sistema_temperatura");
+
+  let ultimoTimestampESP = 0;
+  let ultimaRecepcionLocal = Date.now();
+
+  // =========================================================================
+  // FUNCIONES DE ENVÍO DE COMANDOS A FIREBASE
+  // =========================================================================
+  function cambiarModo(nuevoModo) {
+    rootRef.child("comandos/modo").set(nuevoModo);
+  }
+
+  function controlarRele(numeroRele, estado) {
+    if (numeroRele === 1) {
+      rootRef.child("comandos/rele1_manual").set(estado);
+    } else if (numeroRele === 2) {
+      rootRef.child("comandos/rele2_manual").set(estado);
+    }
+  }
+
+  // =========================================================================
+  // ESCUCHA EN TIEMPO REAL DE DATOS DESDE FIREBASE
+  // =========================================================================
+  rootRef.on("value", (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+
+    // 1. Actualizar Sensores
+    if (data.sensores) {
+      const s1 = data.sensores.sensor1;
+      const s2 = data.sensores.sensor2;
+
+      if (s1) {
+        document.getElementById("temp1").textContent = s1.error ? "ERR" : Number(s1.temperatura).toFixed(1);
+        const st1 = document.getElementById("statusS1");
+        st1.textContent = s1.error ? "⚠ Error de lectura o sensor desconectado" : "● Sensor operativo";
+        st1.className = s1.error ? "sensor-status error" : "sensor-status";
+      }
+
+      if (s2) {
+        document.getElementById("temp2").textContent = s2.error ? "ERR" : Number(s2.temperatura).toFixed(1);
+        const st2 = document.getElementById("statusS2");
+        st2.textContent = s2.error ? "⚠ Error de lectura o sensor desconectado" : "● Sensor operativo";
+        st2.className = s2.error ? "sensor-status error" : "sensor-status";
+      }
+
+      const avgValid = data.sensores.lectura_valida;
+      document.getElementById("tempAvg").textContent = avgValid ? Number(data.sensores.promedio).toFixed(1) : "--.-";
+      const stAvg = document.getElementById("statusAvg");
+      stAvg.textContent = avgValid ? "Histéresis: ON ≥ 30°C | OFF ≤ 20°C" : "⚠ Promedio bloqueado por falla de sensor";
+      stAvg.className = avgValid ? "sensor-status" : "sensor-status error";
+    }
+
+    // 2. Actualizar Estados de Control y Modos
+    if (data.estado) {
+      const est = data.estado;
+      const modo = est.modo_actual || "AUTO";
+
+      // Actualizar indicador de modo seleccionado
+      document.getElementById("currentModeBadge").textContent = "MODO: " + (modo === "AUTO" ? "AUTOMÁTICO" : "MANUAL");
+      document.getElementById("btnAuto").classList.toggle("active", modo === "AUTO");
+      document.getElementById("btnManual").classList.toggle("active", modo === "MANUAL");
+
+      // Habilitar/Deshabilitar botones manuales del Relé 1 según el modo
+      const esManual = (modo === "MANUAL");
+      document.getElementById("btnRele1On").disabled = !esManual;
+      document.getElementById("btnRele1Off").disabled = !esManual;
+      document.getElementById("descRele1").textContent = esManual 
+        ? "Control manual habilitado. Use los botones inferiores para operar." 
+        : "Controlado automáticamente por temperatura promedio (≥ 30°C Activa / ≤ 20°C Desactiva).";
+
+      // Luz Piloto
+      const lamp = document.getElementById("pilotLamp");
+      const pilotText = document.getElementById("pilotText");
+      if (est.luz_piloto) {
+        lamp.classList.add("active");
+        pilotText.textContent = "SISTEMA ACTIVO";
+        pilotText.style.color = "var(--status-on)";
+      } else {
+        lamp.classList.remove("active");
+        pilotText.textContent = "SISTEMA INACTIVO";
+        pilotText.style.color = "var(--silver-muted)";
+      }
+
+      // Estado Relé 1
+      const b1 = document.getElementById("badgeRele1");
+      b1.textContent = est.rele1 ? "ENCENDIDO" : "APAGADO";
+      b1.classList.toggle("on", est.rele1);
+
+      // Estado Relé 2
+      const b2 = document.getElementById("badgeRele2");
+      b2.textContent = est.rele2 ? "ENCENDIDO" : "APAGADO";
+      b2.classList.toggle("on", est.rele2);
+
+      // Fecha y hora + Detección de actividad del ESP32
+      if (est.fecha_hora) {
+        document.getElementById("lastUpdate").textContent = "Act: " + est.fecha_hora;
+      }
+      if (est.timestamp_unix && est.timestamp_unix !== ultimoTimestampESP) {
+        ultimoTimestampESP = est.timestamp_unix;
+        ultimaRecepcionLocal = Date.now();
+      }
+    }
+  });
+
+  // =========================================================================
+  // SUPERVISOR DE CONEXIÓN DEL ESP32 (WATCHDOG WEB)
+  // =========================================================================
+  setInterval(() => {
+    const segundosSinRespuesta = (Date.now() - ultimaRecepcionLocal) / 1000;
+    const dot = document.getElementById("espDot");
+    const txt = document.getElementById("espStatusText");
+
+    if (ultimoTimestampESP !== 0 && segundosSinRespuesta < 10) {
+      dot.classList.add("online");
+      txt.textContent = "ESP32 EN LÍNEA";
+      txt.style.color = "var(--status-on)";
+    } else {
+      dot.classList.remove("online");
+      txt.textContent = "ESP32 SIN CONEXIÓN";
+      txt.style.color = "var(--status-error)";
+    }
+  }, 2000);
+</script>
+
+</body>
+</html>
